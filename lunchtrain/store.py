@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS train (
     remind_at  INTEGER NOT NULL,
     reminded   INTEGER NOT NULL DEFAULT 0,
     status     TEXT    NOT NULL DEFAULT 'open',
-    created_at INTEGER NOT NULL
+    created_at INTEGER NOT NULL,
+    menu       TEXT    NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS train_status ON train (status, launch_at);
 CREATE TABLE IF NOT EXISTS passenger (
@@ -48,6 +49,7 @@ class Train:
     reminded: bool
     status: str
     passengers: tuple[str, ...]
+    menu: str = ""  # what the restaurant serves for this meal, shown on the card (may be empty)
 
     @property
     def is_open(self) -> bool:
@@ -63,6 +65,9 @@ class Store:
         if path != ":memory:":
             self._db.execute("PRAGMA journal_mode = WAL")
         self._db.executescript(SCHEMA)
+        columns = {row["name"] for row in self._db.execute("PRAGMA table_info(train)")}
+        if "menu" not in columns:  # a database from before the menu was on the card
+            self._db.execute("ALTER TABLE train ADD COLUMN menu TEXT NOT NULL DEFAULT ''")
 
     def close(self) -> None:
         with self._lock:
@@ -82,11 +87,13 @@ class Store:
 
     # ---- trains ----
 
-    def create_train(self, chat_id: str, issuer: str, place: str, launch_at: int, remind_at: int, now: int) -> Train:
+    def create_train(
+        self, chat_id: str, issuer: str, place: str, launch_at: int, remind_at: int, now: int, menu: str = ""
+    ) -> Train:
         with self._tx() as db:
             cur = db.execute(
-                "INSERT INTO train (chat_id, issuer, place, launch_at, remind_at, created_at) VALUES (?,?,?,?,?,?)",
-                (chat_id, issuer, place, launch_at, remind_at, now),
+                "INSERT INTO train (chat_id, issuer, place, launch_at, remind_at, created_at, menu) VALUES (?,?,?,?,?,?,?)",
+                (chat_id, issuer, place, launch_at, remind_at, now, menu),
             )
             train_id = cur.lastrowid
             db.execute("INSERT INTO passenger (train_id, open_id, joined_at) VALUES (?,?,?)", (train_id, issuer, now))
@@ -107,7 +114,7 @@ class Store:
         return Train(
             id=row["id"], chat_id=row["chat_id"], message_id=row["message_id"], issuer=row["issuer"],
             place=row["place"], launch_at=row["launch_at"], remind_at=row["remind_at"],
-            reminded=bool(row["reminded"]), status=row["status"], passengers=passengers,
+            reminded=bool(row["reminded"]), status=row["status"], passengers=passengers, menu=row["menu"],
         )
 
     def set_message_id(self, train_id: int, message_id: str) -> None:

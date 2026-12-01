@@ -50,6 +50,22 @@ def test_a_train_that_left_or_was_cancelled_loses_its_buttons_and_turns_grey():
         assert word in card["header"]["title"]["content"]
 
 
+MENU = "셀프코너 7,000\n뼈없는감자탕 · 순살지코바닭구이*치즈떡사리 · 포크마크니커리"
+
+
+def test_the_menu_is_on_the_card_as_plain_text_and_stays_after_it_closes():
+    for status in (OPEN, LAUNCHED, CANCELLED):
+        card = cards.train_card(Train(7, "oc_g", "om_1", KIM, "두레미담", LAUNCH, LAUNCH - 300, False, status, (KIM,), MENU), TZ)
+        plain = [n for n in walk(card) if n.get("tag") == "div"]
+        assert [n["text"]["content"] for n in plain] == [MENU] and plain[0]["text"]["tag"] == "plain_text"
+        assert "**🍽 메뉴**" in json.dumps(card, ensure_ascii=False)
+
+
+def test_a_card_without_a_menu_has_no_menu_section():
+    card = cards.train_card(train(), TZ)
+    assert [n for n in walk(card) if n.get("tag") == "div"] == [] and "메뉴" not in json.dumps(card, ensure_ascii=False)
+
+
 def test_an_empty_train_says_so():
     assert "아직 없어요" in json.dumps(cards.train_card(train(riders=()), TZ), ensure_ascii=False)
 

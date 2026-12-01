@@ -56,6 +56,35 @@ def test_purge_forgets_only_finished_old_trains_and_their_passengers():
     assert store._db.execute("SELECT COUNT(*) FROM passenger WHERE train_id = ?", (done.id,)).fetchone()[0] == 0
 
 
+def test_the_menu_is_kept_with_the_train():
+    store = Store(":memory:")
+    assert make(store).menu == ""
+    t = store.create_train("oc_1", "ou_a", "두레미담", 1000, 700, 100, "셀프코너 7,000\n뼈없는감자탕")
+    assert store.get(t.id).menu == "셀프코너 7,000\n뼈없는감자탕"
+
+
+def test_a_database_from_before_the_menu_gets_the_column(tmp_path):
+    import sqlite3
+
+    path = str(tmp_path / "old.sqlite3")
+    old = sqlite3.connect(path)
+    old.executescript(
+        """
+        CREATE TABLE train (id INTEGER PRIMARY KEY AUTOINCREMENT, chat_id TEXT NOT NULL, message_id TEXT, issuer TEXT NOT NULL,
+            place TEXT NOT NULL, launch_at INTEGER NOT NULL, remind_at INTEGER NOT NULL, reminded INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'open', created_at INTEGER NOT NULL);
+        CREATE TABLE passenger (train_id INTEGER NOT NULL, open_id TEXT NOT NULL, joined_at INTEGER NOT NULL, PRIMARY KEY (train_id, open_id));
+        INSERT INTO train (chat_id, issuer, place, launch_at, remind_at, created_at) VALUES ('oc_1', 'ou_a', '두레미담', 1000, 700, 100);
+        INSERT INTO passenger VALUES (1, 'ou_a', 100);
+        """
+    )
+    old.commit()
+    old.close()
+    store = Store(path)  # opening it adds the column; the train from before is still there, without a menu
+    assert store.get(1).menu == "" and store.get(1).passengers == ("ou_a",)
+    assert store.create_train("oc_1", "ou_b", "301동식당", 2000, 1700, 200, "돌솥비빔밥 6,500").menu == "돌솥비빔밥 6,500"
+
+
 def test_settings():
     store = Store(":memory:")
     assert store.get_setting("default_chat") == "" and store.get_setting("x", "d") == "d"

@@ -170,7 +170,7 @@ class Bot:
         except IssueError as exc:
             return None, exc.message
 
-    def _post_train(self, chat: str, issuer: str, place: str, at: time) -> Train:
+    def _post_train(self, chat: str, issuer: str, place: str, at: time, menu: str = "") -> Train:
         """Creates the train with its issuer aboard and posts the card in `chat`. Raises IssueError."""
         now = self.now()
         launch = now.replace(hour=at.hour, minute=at.minute, second=0, microsecond=0)
@@ -182,7 +182,7 @@ class Bot:
                 raise IssueError("busy", f"이 방에는 기차가 이미 {active}대 떠 있어요. 끝나거나 취소된 뒤에 올려 주세요.")
             launch_ts = int(launch.timestamp())
             remind_ts = launch_ts - self.cfg.remind_minutes * 60
-            train = self.store.create_train(chat, issuer, place, launch_ts, remind_ts, int(now.timestamp()))
+            train = self.store.create_train(chat, issuer, place, launch_ts, remind_ts, int(now.timestamp()), menu)
             if remind_ts <= int(now.timestamp()):
                 self.store.mark_reminded(train.id)  # it leaves too soon for a reminder
         try:
@@ -199,8 +199,9 @@ class Bot:
 
     # ---- the internal API (the dashboard) ----
 
-    def issue_for(self, chat_id: str, place: str, at: time, union_id: str) -> tuple[int, dict]:
-        """Posts a train on behalf of a person known by their union_id. (HTTP status, JSON body)."""
+    def issue_for(self, chat_id: str, place: str, at: time, union_id: str, menu: str = "") -> tuple[int, dict]:
+        """Posts a train on behalf of a person known by their union_id, with the menu to show on the card
+        if there is one. (HTTP status, JSON body)."""
         allowed = self.cfg.api_chats or ((self.default_chat(),) if self.default_chat() else ())
         if not allowed:
             return 503, {"error": "기차를 올릴 방이 정해지지 않았어요."}
@@ -218,7 +219,7 @@ class Bot:
         if not issuer:
             return 404, {"error": "Lark에서 이 계정을 찾을 수 없어요."}
         try:
-            train = self._post_train(chat, issuer, place, at)
+            train = self._post_train(chat, issuer, place, at, menu)
         except IssueError as exc:
             return ISSUE_STATUS[exc.kind], {"error": exc.message}
         return 201, {

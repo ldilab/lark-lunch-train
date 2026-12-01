@@ -143,6 +143,11 @@ def train_card(train: Train, tz: tzinfo) -> dict[str, Any]:
         _markdown(
             f"**🍚 장소**　{train.place}\n**🕐 출발**　오늘 {when}\n**🙋 만든 사람**　{at_card(train.issuer)}"
         ),
+    ]
+    if train.menu:
+        # Plain text, not markdown: the menu has * and & in it (순살지코바닭구이*치즈떡사리).
+        elements += [_markdown("**🍽 메뉴**"), {"tag": "div", "text": _text(train.menu)}]
+    elements += [
         {"tag": "hr"},
         _markdown(f"**🚂 탑승자 {len(train.passengers)}명**\n{riders}"),
     ]
