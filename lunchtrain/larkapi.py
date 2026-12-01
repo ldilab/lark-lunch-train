@@ -73,6 +73,12 @@ class LarkApi:
         req = PatchMessageRequest.builder().message_id(message_id).request_body(body).build()
         self._ok(self._client.im.v1.message.patch(req), "update card")
 
+    def open_id_by_union(self, union_id: str) -> str | None:
+        """This app's open_id of a person known by their union_id (the same in every app of the tenant)."""
+        req = GetUserRequest.builder().user_id(union_id).user_id_type("union_id").build()
+        resp = self._ok(self._client.contact.v3.user.get(req), "get user by union_id")
+        return (resp.data.user.open_id or None) if resp.data and resp.data.user else None
+
     def user_name(self, open_id: str) -> str:
         req = GetUserRequest.builder().user_id(open_id).user_id_type("open_id").build()
         resp = self._ok(self._client.contact.v3.user.get(req), "get user")

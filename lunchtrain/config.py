@@ -47,6 +47,11 @@ class Config:
     places: tuple[str, ...] = DEFAULT_PLACES
     heartbeat_path: str = "/tmp/lunchtrain.heartbeat"
     log_level: str = "INFO"
+    # The internal API (lunchtrain/api.py) the dashboard asks to post a train. Off without a token.
+    api_token: str = ""
+    api_port: int = 8080
+    # Chats the API may post to (the first is the default); empty: only the default group.
+    api_chats: tuple[str, ...] = ()
 
     @property
     def tz(self) -> ZoneInfo:
@@ -80,4 +85,7 @@ class Config:
             admin_open_ids=admins,
             places=places,
             log_level=(env.get("LOG_LEVEL", "").strip() or cls.log_level).upper(),
+            api_token=env.get("LUNCH_API_TOKEN", "").strip(),
+            api_port=_int(env, ("LUNCH_API_PORT",), cls.api_port),
+            api_chats=tuple(_csv(env.get("LUNCH_API_CHATS"))),
         )

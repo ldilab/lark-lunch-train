@@ -48,6 +48,11 @@ class FakeLark:
     def user_name(self, open_id):
         return self.names.get(open_id, "")
 
+    def open_id_by_union(self, union_id):
+        if union_id == "boom":
+            raise RuntimeError("lark is down")
+        return {"on_kim": KIM, "on_lee": LEE}.get(union_id)
+
     def of(self, kind):
         return [c for c in self.calls if c[0] == kind]
 

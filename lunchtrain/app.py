@@ -16,6 +16,7 @@ from lark_oapi.ws.const import HEADER_TRACE_ID, HEADER_TYPE
 
 from . import __version__
 from .config import Config
+from .api import start_api
 from .larkapi import LarkApi
 from .service import Bot, CardClick, CardReply, Incoming
 from .store import Store
@@ -133,6 +134,8 @@ def main() -> None:
 
     stop = threading.Event()
     threading.Thread(target=bot.run_scheduler, args=(stop,), daemon=True, name="scheduler").start()
+    if cfg.api_token:
+        start_api(bot, cfg.api_token, "0.0.0.0", cfg.api_port)  # inside the container; no port is published
     log.info(
         "lunchtrain %s up: %s, %d open train(s), default chat %s",
         __version__, cfg.domain, len(store.open_trains()), bot.default_chat() or "-",
