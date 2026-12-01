@@ -1,23 +1,15 @@
-# syntax=docker/dockerfile:1
+FROM python:3.12-slim
 
-FROM python:3.10-alpine
-
-ENV TZ="Asia/Seoul"
-RUN date
-
-RUN apk add build-base linux-headers
-RUN apk add --no-cache gcc
-
-COPY requirements.txt requirements.txt
-RUN pip3 install -r requirements.txt
-
-RUN pip uninstall -y pycrypto
-RUN pip install pycryptodome
-
-
+ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 TZ=Asia/Seoul
 WORKDIR /app
 
-EXPOSE 5000
+COPY requirements.txt .
+RUN pip install --no-cache-dir -r requirements.txt
 
-#CMD ["python3", "-m", "flask", "run", "--host=0.0.0.0"] # only for development
-CMD ["gunicorn", "-b", "0.0.0.0:5000", "app:app"]
+COPY lunchtrain ./lunchtrain
+
+# The scheduler touches this file every 15 seconds; a stuck bot stops touching it.
+HEALTHCHECK --interval=60s --timeout=5s --start-period=30s --retries=3 \
+  CMD python -c "import os, sys, time; sys.exit(0 if time.time() - os.path.getmtime('/tmp/lunchtrain.heartbeat') < 120 else 1)"
+
+CMD ["python", "-m", "lunchtrain"]
