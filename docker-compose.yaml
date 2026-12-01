@@ -1,16 +1,14 @@
-version: '3.9'
-
 services:
-  flask:
-    build:
-      context: ./
-      dockerfile: Dockerfile
-
+  bot:
+    build: .
     restart: always
-
-    ports:
-      - 18000:5000
+    env_file: .env
+    environment:
+      DB_PATH: /data/lunchtrain.sqlite3
+    # The bot connects out to Lark; nothing listens, so no port is published.
+    user: "1001:1001" # the owner of ./data on the host
+    read_only: true
+    tmpfs:
+      - /tmp
     volumes:
-      - .:/app
-
-
+      - ./data:/data
