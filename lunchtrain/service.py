@@ -35,6 +35,7 @@ class Lark(Protocol):
     def reply_text(self, message_id: str, text: str) -> str: ...
     def update_card(self, message_id: str, card: dict) -> None: ...
     def user_name(self, open_id: str) -> str: ...
+    def open_id_by_union(self, union_id: str) -> str | None: ...
 
 
 @dataclass(frozen=True)
@@ -60,6 +61,19 @@ class CardReply:
     kind: str  # toast kind: info | success | warning | error
     toast: str
     card: dict | None = None
+
+
+class IssueError(Exception):
+    """A train that cannot be posted. kind: time | busy | lark; the message is for the person."""
+
+    def __init__(self, kind: str, message: str) -> None:
+        super().__init__(message)
+        self.kind = kind
+        self.message = message
+
+
+# The HTTP status the API answers with for each kind of IssueError.
+ISSUE_STATUS = {"time": 400, "busy": 409, "lark": 502}
 
 
 def _run_in_thread(fn: Callable[[], None]) -> None:
@@ -151,14 +165,21 @@ class Bot:
         chat = origin_chat if group else self.default_chat()
         if not chat:
             return None, "기차를 올릴 그룹방이 아직 없어요. 그룹방에서 봇을 멘션해 `/lunchtrain 여기`를 먼저 보내 주세요."
+        try:
+            return self._post_train(chat, issuer, place, at), ""
+        except IssueError as exc:
+            return None, exc.message
+
+    def _post_train(self, chat: str, issuer: str, place: str, at: time) -> Train:
+        """Creates the train with its issuer aboard and posts the card in `chat`. Raises IssueError."""
         now = self.now()
         launch = now.replace(hour=at.hour, minute=at.minute, second=0, microsecond=0)
         if launch.timestamp() <= now.timestamp() + 60:
-            return None, f"이미 지난 시각이에요 ({at:%H:%M}). 지금은 {now:%H:%M}이에요."
+            raise IssueError("time", f"이미 지난 시각이에요 ({at:%H:%M}). 지금은 {now:%H:%M}이에요.")
         with self._lock:
             active = self.store.active_count(chat)
             if active >= self.cfg.max_active:
-                return None, f"이 방에는 기차가 이미 {active}대 떠 있어요. 끝나거나 취소된 뒤에 올려 주세요."
+                raise IssueError("busy", f"이 방에는 기차가 이미 {active}대 떠 있어요. 끝나거나 취소된 뒤에 올려 주세요.")
             launch_ts = int(launch.timestamp())
             remind_ts = launch_ts - self.cfg.remind_minutes * 60
             train = self.store.create_train(chat, issuer, place, launch_ts, remind_ts, int(now.timestamp()))
@@ -169,10 +190,41 @@ class Bot:
         except Exception:  # noqa: BLE001
             log.exception("could not post the card of train %s", train.id)
             self.store.set_status(train.id, CANCELLED)
-            return None, "카드를 올리지 못했어요. 잠시 뒤에 다시 해 주세요."
+            raise IssueError("lark", "카드를 올리지 못했어요. 잠시 뒤에 다시 해 주세요.") from None
         self.store.set_message_id(train.id, message_id)
         log.info("train %s: %s %s in %s by %s", train.id, place, f"{at:%H:%M}", chat, issuer)
-        return self.store.get(train.id), ""
+        posted = self.store.get(train.id)
+        assert posted is not None
+        return posted
+
+    # ---- the internal API (the dashboard) ----
+
+    def issue_for(self, chat_id: str, place: str, at: time, union_id: str) -> tuple[int, dict]:
+        """Posts a train on behalf of a person known by their union_id. (HTTP status, JSON body)."""
+        allowed = self.cfg.api_chats or ((self.default_chat(),) if self.default_chat() else ())
+        if not allowed:
+            return 503, {"error": "기차를 올릴 방이 정해지지 않았어요."}
+        chat = chat_id or allowed[0]
+        if chat not in allowed:
+            log.warning("api: refused a train for a chat that is not allowed")
+            return 403, {"error": "그 방에는 기차를 올릴 수 없어요."}
+        if not union_id:
+            return 400, {"error": "만든 사람의 Lark 계정(union_id)이 필요해요."}
+        try:
+            issuer = self.lark.open_id_by_union(union_id)
+        except Exception:  # noqa: BLE001
+            log.exception("api: could not look up the person")
+            return 502, {"error": "Lark에서 사람을 찾지 못했어요. 잠시 뒤에 다시 해 주세요."}
+        if not issuer:
+            return 404, {"error": "Lark에서 이 계정을 찾을 수 없어요."}
+        try:
+            train = self._post_train(chat, issuer, place, at)
+        except IssueError as exc:
+            return ISSUE_STATUS[exc.kind], {"error": exc.message}
+        return 201, {
+            "id": train.id, "chat": chat, "messageId": train.message_id, "place": train.place,
+            "at": f"{at:%H:%M}", "launchAt": train.launch_at,
+        }
 
     # ---- card buttons ----
 

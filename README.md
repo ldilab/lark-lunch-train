@@ -29,8 +29,24 @@ lunchtrain/
   cards.py     입력 카드 · 기차 카드 · 알림 글
   service.py   봇 동작 (Lark SDK를 모름. 테스트는 가짜 Lark로)
   larkapi.py   실제 Lark 호출 (제한 시간 10초)
+  api.py       내부 HTTP API (대시보드가 기차를 올릴 때)
   app.py       지속 연결 · 이벤트 연결
 ```
+
+## 내부 API (대시보드가 기차를 올릴 때)
+
+`LUNCH_API_TOKEN`을 정하면 컨테이너 안에서 8080 포트로 켜져요. 호스트에는 열리지 않고, 도커 네트워크 `lunchtrain`의 `http://lunchtrain-bot:8080`으로만 닿아요(대시보드 컨테이너가 같은 네트워크에 붙어 있어야 해요).
+
+```sh
+curl -X POST http://lunchtrain-bot:8080/api/trains \
+  -H "Authorization: Bearer $LUNCH_API_TOKEN" -H "Content-Type: application/json" \
+  -d '{"place": "두레미담", "at": "12:30", "issuerUnionId": "on_…", "chat": "oc_…"}'
+```
+
+- 사람은 **`union_id`** 로 줘요. `open_id`는 앱마다 달라서, 봇이 자기 앱의 `open_id`를 찾아 만든 사람으로 탑승시키고 취소 권한을 줘요.
+- `chat`은 `LUNCH_API_CHATS`(쉼표로 구분, 첫 번째가 기본)에 있는 방만 돼요. 없으면 403이에요.
+- 응답: `201 {"id", "chat", "messageId", …}`. 오류는 `{"error": "사람에게 보여줄 말"}`과 함께 `400`(식당 · 시각이 올바르지 않거나 지난 시각), `401`(토큰), `403`(허용되지 않은 방), `404`(Lark에서 못 찾음), `409`(그 방에 기차가 가득), `502`(Lark 오류)예요.
+- `GET /api/health`는 토큰 없이 `{"ok": true}`를 줘요.
 
 ## Lark 개발자 콘솔 설정 (한 번)
 

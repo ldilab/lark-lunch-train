@@ -12,3 +12,13 @@ services:
       - /tmp
     volumes:
       - ./data:/data
+    networks:
+      default: {}
+      lunchtrain:
+        aliases:
+          - lunchtrain-bot
+
+# Shared with the dashboard, which asks the bot to post a train (see lunchtrain/api.py).
+networks:
+  lunchtrain:
+    name: lunchtrain
