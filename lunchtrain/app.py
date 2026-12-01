@@ -11,6 +11,8 @@ from concurrent.futures import ThreadPoolExecutor
 import lark_oapi as lark
 from lark_oapi.api.im.v1 import P2ImMessageReceiveV1
 from lark_oapi.event.callback.model.p2_card_action_trigger import P2CardActionTrigger, P2CardActionTriggerResponse
+from lark_oapi.ws.client import _get_by_key
+from lark_oapi.ws.const import HEADER_TRACE_ID, HEADER_TYPE
 
 from . import __version__
 from .config import Config
@@ -76,12 +78,18 @@ def build_handler(bot: Bot, pool: ThreadPoolExecutor) -> lark.EventDispatcherHan
 
     def on_message(data: P2ImMessageReceiveV1) -> None:
         msg = to_incoming(data)
-        if msg is not None:
-            pool.submit(work, msg)
+        if msg is None:
+            log.info("message ignored (not a text from a person)")
+            return
+        log.info("message in a %s chat from %s…", msg.chat_type, msg.sender[:9])  # the text is not logged
+        pool.submit(work, msg)
 
     def on_card(data: P2CardActionTrigger) -> P2CardActionTriggerResponse:
         try:
-            reply = bot.on_card(to_click(data))
+            click = to_click(data)
+            log.info("button %s (train %s) pressed by %s…", click.value.get("a"), click.value.get("t", "-"), click.operator[:9])
+            reply = bot.on_card(click)
+            log.info("  answered %s: %s%s", reply.kind, reply.toast, " + new card" if reply.card else "")
         except Exception:  # noqa: BLE001
             log.exception("card action failed")
             reply = CardReply("error", "처리 중에 문제가 생겼어요. 잠시 뒤에 다시 눌러 주세요.")
@@ -93,6 +101,25 @@ def build_handler(bot: Bot, pool: ThreadPoolExecutor) -> lark.EventDispatcherHan
         .register_p2_card_action_trigger(on_card)
         .build()
     )
+
+
+class LoggingClient(lark.ws.Client):
+    """The SDK says nothing about what arrives. A button press that never reaches the bot (a console
+    setting) then looks exactly like one that was answered, so every frame is noted here, and a legacy
+    "card" frame, which this SDK version drops without an answer, is called out."""
+
+    async def _handle_data_frame(self, frame) -> None:
+        try:
+            kind = _get_by_key(frame.headers, HEADER_TYPE)
+            log.info("lark frame: type=%s trace=%s", kind, _get_by_key(frame.headers, HEADER_TRACE_ID))
+            if kind == "card":
+                log.warning(
+                    "lark sent a legacy 'card' frame; the SDK ignores it, so the button gets no answer. "
+                    "Check the card callback version in the developer console (it must be card.action.trigger)."
+                )
+        except Exception:  # noqa: BLE001 - logging must never break the connection
+            pass
+        await super()._handle_data_frame(frame)
 
 
 def main() -> None:
@@ -110,7 +137,7 @@ def main() -> None:
         "lunchtrain %s up: %s, %d open train(s), default chat %s",
         __version__, cfg.domain, len(store.open_trains()), bot.default_chat() or "-",
     )
-    client = lark.ws.Client(
+    client = LoggingClient(
         cfg.app_id, cfg.app_secret, event_handler=handler, domain=cfg.domain, log_level=lark.LogLevel.INFO
     )
     try:
