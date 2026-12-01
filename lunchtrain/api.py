@@ -26,6 +26,7 @@ from .service import Bot
 log = logging.getLogger("lunchtrain")
 
 MAX_BODY = 4096
+MAX_MENU = 600  # characters of menu on a card
 _HHMM = re.compile(r"^(\d{1,2}):(\d{2})$")
 
 
@@ -84,8 +85,14 @@ def make_server(bot: Bot, token: str, host: str, port: int) -> ThreadingHTTPServ
                 return self._send(400, {"error": "식당 이름이 올바르지 않아요."})
             if at is None:
                 return self._send(400, {"error": "출발 시각이 올바르지 않아요. 예: 12:30"})
+            menu = body.get("menu") or ""
+            if not isinstance(menu, str):
+                return self._send(400, {"error": "menu must be text"})
+            menu = menu.strip()
+            if len(menu) > MAX_MENU:
+                menu = menu[: MAX_MENU - 1] + "…"
             status, out = bot.issue_for(
-                str(body.get("chat") or "").strip(), place, at, str(body.get("issuerUnionId") or "").strip()
+                str(body.get("chat") or "").strip(), place, at, str(body.get("issuerUnionId") or "").strip(), menu
             )
             self._send(status, out)
 

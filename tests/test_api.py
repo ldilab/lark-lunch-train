@@ -53,6 +53,25 @@ def test_a_train_is_posted_for_the_person_in_the_default_chat(api):
     assert train.issuer == KIM and train.passengers == (KIM,) and train.message_id == out["messageId"]
 
 
+def test_the_menu_goes_on_the_card_and_is_kept(api):
+    menu = "셀프코너 7,000\n뼈없는감자탕 · 순살지코바닭구이*치즈떡사리"
+    status, out = call(api, "POST", "/api/trains", order(menu=menu))
+    assert status == 201 and api.store.get(out["id"]).menu == menu
+    (_, _, card), = api.lark.of("send_card")
+    assert json.dumps(menu, ensure_ascii=False)[1:-1] in json.dumps(card, ensure_ascii=False)  # the same text, JSON-escaped
+    # no menu, or an empty one, is fine
+    assert api.store.get(call(api, "POST", "/api/trains", order(at="13:00"))[1]["id"]).menu == ""
+    assert api.store.get(call(api, "POST", "/api/trains", order(at="14:00", menu="  "))[1]["id"]).menu == ""
+
+
+def test_a_menu_that_is_not_text_is_refused_and_a_long_one_is_cut(api):
+    assert call(api, "POST", "/api/trains", order(menu=["a"]))[0] == 400
+    assert call(api, "POST", "/api/trains", order(menu={"a": 1}))[0] == 400
+    assert api.lark.calls == []
+    status, out = call(api, "POST", "/api/trains", order(menu="가" * 900))
+    assert status == 201 and len(api.store.get(out["id"]).menu) == 600 and api.store.get(out["id"]).menu.endswith("…")
+
+
 def test_the_person_who_asked_can_cancel_it_with_the_card_button(api):
     _, out = call(api, "POST", "/api/trains", order())
     refused = api.bot.on_card(CardClick(LEE, "om_x", GROUP, {"a": "cancel", "t": out["id"]}))
